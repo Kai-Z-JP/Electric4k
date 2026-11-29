@@ -148,7 +148,10 @@ class ShapeClient(
                     val method = subset.method ?: defaultMethod
                     require(method in setOf("GET", "POST"))
                     val requestBuilder = builder(request, parameters, extraHeaders, extraParams)
-                    if (idleTimeoutMillis != null) requestBuilder.timeout { socketTimeoutMillis = idleTimeoutMillis }
+                    if (idleTimeoutMillis != null) requestBuilder.timeout {
+                        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                        socketTimeoutMillis = idleTimeoutMillis
+                    }
                     if (method == "POST") {
                         requestBuilder.method = HttpMethod.Post
                         requestBuilder.contentType(ContentType.Application.Json)

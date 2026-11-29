@@ -354,7 +354,7 @@ class ShapeStream(
     }
     suspend fun requestSnapshot(params: SubsetParams): SubsetSnapshot = requestSnapshot(params, null)
 
-    /** Override the socket inactivity timeout for just this snapshot request. */
+    /** Apply an inactivity timeout in place of the client request deadline for this snapshot. */
     suspend fun requestSnapshot(params: SubsetParams, idleTimeoutMillis: Long?): SubsetSnapshot {
         require(mode == LogMode.ChangesOnly) { "Snapshot injection requires changes_only mode" }
         start()

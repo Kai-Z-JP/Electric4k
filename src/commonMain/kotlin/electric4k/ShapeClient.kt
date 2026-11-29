@@ -138,7 +138,7 @@ class ShapeClient(
         cursor?.let { put("handle", it.handle) }
     }, defaultMethod)
 
-    internal suspend fun requestSnapshot(request: ShapeRequest, subset: SubsetParams, protocol: Map<String, String>, defaultMethod: String, extraHeaders: Map<String, String> = emptyMap(), extraParams: Map<String, String> = emptyMap(), cachedSchema: ShapeSchema? = null, onInvalidated: suspend (String?, ShapeInvalidatedException) -> Unit = { _, _ -> }): SubsetSnapshot {
+    internal suspend fun requestSnapshot(request: ShapeRequest, subset: SubsetParams, protocol: Map<String, String>, defaultMethod: String, extraHeaders: Map<String, String> = emptyMap(), extraParams: Map<String, String> = emptyMap(), cachedSchema: ShapeSchema? = null, idleTimeoutMillis: Long? = null, onInvalidated: suspend (String?, ShapeInvalidatedException) -> Unit = { _, _ -> }): SubsetSnapshot {
         var parameters = protocol - setOf("live", "cursor", "live_sse", "experimental_live_sse")
         var rotations = 0
         while (true) {
@@ -148,6 +148,10 @@ class ShapeClient(
                     val method = subset.method ?: defaultMethod
                     require(method in setOf("GET", "POST"))
                     val requestBuilder = builder(request, parameters, extraHeaders, extraParams)
+                    if (idleTimeoutMillis != null) requestBuilder.timeout {
+                        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                        socketTimeoutMillis = idleTimeoutMillis
+                    }
                     if (method == "POST") {
                         requestBuilder.method = HttpMethod.Post
                         requestBuilder.contentType(ContentType.Application.Json)

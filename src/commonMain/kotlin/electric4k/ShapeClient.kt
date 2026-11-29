@@ -121,8 +121,13 @@ class ShapeClient(
             val body = try { response.bodyAsText() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { throw ShapeHttpException(response.status.value, responseBody = e.message ?: "Failed to read response body") }
-            val messages = if (response.status.value in setOf(201, 204, 205)) JsonArray(emptyList()) else wireJson.parseToJsonElement(body).jsonArray
-            messages.checkInvalidation(response.headers["electric-handle"], response.request.url.toString())
+            val received = if (response.status.value in setOf(201, 204, 205)) JsonArray(emptyList()) else wireJson.parseToJsonElement(body).jsonArray
+            received.checkInvalidation(response.headers["electric-handle"], response.request.url.toString())
+            // HTTP can signal completion in the headers alone. Deliver it after
+            // the changes in this batch so the materializer can publish its rows.
+            val messages = if (response.status.value == 200 && "electric-up-to-date" in response.headers && !received.isUpToDate()) {
+                JsonArray(received + buildJsonObject { putJsonObject("headers") { put("control", "up-to-date") } })
+            } else received
             ShapeBatch(messages, cursor(response), messages.isUpToDate() || response.status.value == 204, schema(response), response.status.value, response.request.url.toString())
         }
     }

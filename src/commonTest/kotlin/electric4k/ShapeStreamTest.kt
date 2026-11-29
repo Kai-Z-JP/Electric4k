@@ -13,6 +13,34 @@ import kotlin.test.*
 private const val UPSTREAM_UP = """{"headers":{"control":"up-to-date","global_last_seen_lsn":"20"}}"""
 private const val SUBSET_BODY = """{"metadata":{"xmin":"10","xmax":"20","xip_list":["15"],"snapshot_mark":1,"database_lsn":"100"},"data":[{"key":"a","value":{"id":"1","title":"snapshot"},"headers":{"operation":"insert"}}]}"""
 class ShapeStreamTest {
+    @Test fun headerOnlyCompletionStartsAReopenedChangesOnlyStream() = runTest {
+        val cache = ProtocolCache()
+        val http = HttpClient(MockEngine) {
+            engine {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    if (request.url.parameters["live"] == "true") awaitCancellation()
+                    respond("[]", headers = headersOf(*(responseHeaders().entries().map { it.key to it.value } +
+                        ("electric-up-to-date" to listOf("true"))).toTypedArray()))
+                }
+            }
+        }
+        try {
+            repeat(2) {
+                val stream = ShapeStream(ShapeClient("https://example.test/shape", http), ShapeRequest("todos", log = LogMode.ChangesOnly),
+                    backgroundScope, ShapeStreamOptions(detectSystemWake = false), cache = cache)
+                val shape = Shape(stream)
+                try {
+                    val rows = backgroundScope.async { shape.awaitRows() }
+                    runCurrent()
+                    assertTrue(stream.isUpToDate)
+                    assertTrue(rows.isCompleted)
+                    assertEquals(emptyList(), rows.await())
+                } finally { shape.close(); stream.close() }
+            }
+        } finally { http.close() }
+    }
+
     @Test fun oneShotPublishesParsedMessagesThenCompletes() = runTest {
         var requests = 0
         val http = HttpClient(MockEngine { requests++; respond("""[{"key":"a","headers":{"operation":"insert"},"value":{"id":"1","done":"t"}},$UPSTREAM_UP]""", headers = responseHeaders()) })

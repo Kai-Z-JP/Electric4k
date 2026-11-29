@@ -78,10 +78,13 @@ internal class StreamState private constructor(
             liveCacheBuster = input.cursor ?: fields.liveCacheBuster,
             lastSyncedAt = if (input.status == 204) input.now else fields.lastSyncedAt,
         )
-        return ResponseTransition(when (kind) {
-            StreamKind.Live -> StreamState(StreamKind.Live, next, fallback = fallback, shortConnections = shortConnections)
-            StreamKind.Replaying -> StreamState(StreamKind.Replaying, next, replay = replay)
-            else -> if (input.status == 204) StreamState(StreamKind.Live, next, fallback = true) else StreamState(StreamKind.Syncing, next)
+        return ResponseTransition(when {
+            kind == StreamKind.Live -> StreamState(StreamKind.Live, next, fallback = fallback, shortConnections = shortConnections)
+            // No Content completes catch-up even during replay, where there is no
+            // control message to move the stream out of Replaying.
+            input.status == 204 -> StreamState(StreamKind.Live, next, fallback = true)
+            kind == StreamKind.Replaying -> StreamState(StreamKind.Replaying, next, replay = replay)
+            else -> StreamState(StreamKind.Syncing, next)
         })
     }
     fun messages(hasMessages: Boolean, upToDate: Boolean, sse: Boolean, offset: String?, now: Long, cursor: String): MessageTransition {

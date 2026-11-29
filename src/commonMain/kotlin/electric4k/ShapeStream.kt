@@ -338,9 +338,11 @@ class ShapeStream(
     }
     internal fun launchTask(block: suspend CoroutineScope.() -> Unit): Job = worker.launch(block = block)
 
-    suspend fun fetchSnapshot(params: SubsetParams): SubsetSnapshot {
+    suspend fun fetchSnapshot(params: SubsetParams): SubsetSnapshot = fetchSnapshot(params, null)
+
+    private suspend fun fetchSnapshot(params: SubsetParams, idleTimeoutMillis: Long?): SubsetSnapshot {
         val protocol = mutex.withLock { state.parameters(snapshot = true) }
-        val result = client.requestSnapshot(request, params, protocol, options.subsetMethod, extraHeaders, extraParams, mutex.withLock { state.fields.schema }) { usedHandle, failure ->
+        val result = client.requestSnapshot(request, params, protocol, options.subsetMethod, extraHeaders, extraParams, mutex.withLock { state.fields.schema }, idleTimeoutMillis) { usedHandle, failure ->
             mutex.withLock {
                 failure.requestUrl?.let { url -> usedHandle?.let { cache.markExpired(canonicalShapeKey(url), it) } }
                 failure.replacementHandle?.let { state = state.withHandle(it) }
@@ -350,14 +352,17 @@ class ShapeStream(
         val schema = mutex.withLock { state.fields.schema ?: result.schema }
         return result.copy(data = parser.parse(result.data, schema))
     }
-    suspend fun requestSnapshot(params: SubsetParams): SubsetSnapshot {
+    suspend fun requestSnapshot(params: SubsetParams): SubsetSnapshot = requestSnapshot(params, null)
+
+    /** Override the socket inactivity timeout for just this snapshot request. */
+    suspend fun requestSnapshot(params: SubsetParams, idleTimeoutMillis: Long?): SubsetSnapshot {
         require(mode == LogMode.ChangesOnly) { "Snapshot injection requires changes_only mode" }
         start()
         val reason = mutex.withLock { "snapshot-${++snapshotCounter}" }
         pause(reason)
         try {
             val result = subsetMutex.withLock {
-                val result = fetchSnapshot(params)
+                val result = fetchSnapshot(params, idleTimeoutMillis)
                 mutex.withLock {
                     tracker.add(result.metadata, result.data.map { it.jsonObject.getValue("key").jsonPrimitive.content }.toSet())
                     state = state.messages(true, false, false, null, options.clock(), state.fields.liveCacheBuster).state
